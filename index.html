@@ -3530,27 +3530,60 @@
                 setIsCopyModalOpen(true);
             };
             
-            // --- Lógica del Modal de Búsqueda ---
-            const handleSearchSubmit = (val) => {
-                setMapSearchQuery(val);
+            // --- Lógica del Modal de Búsqueda (lugares y productos) ---
+            const PLACE_TAG = '📍 ';
+            const PRODUCT_TAG = '📦 ';
+            const stripTag = (v) => String(v || '').replace(PLACE_TAG, '').replace(PRODUCT_TAG, '').trim();
+
+            const searchPlaces = React.useMemo(() => {
+                const names = [...zones.map(z => z.name), ...(locationsList || [])]
+                    .filter(Boolean).map(n => String(n).trim());
+                return [...new Set(names)].sort((a, b) => a.localeCompare(b, 'es', { numeric: true }));
+            }, [zones, locationsList]);
+
+            const uniqueProducts = React.useMemo(() => [...new Set(auditLog.map(item => getProductName(item.product)).filter(Boolean))].sort(), [auditLog]);
+
+            const searchItems = React.useMemo(() => [
+                ...searchPlaces.map(n => PLACE_TAG + n),
+                ...uniqueProducts.map(n => PRODUCT_TAG + n)
+            ], [searchPlaces, uniqueProducts]);
+
+            const handleSearchSubmit = (rawVal) => {
+                const raw = String(rawVal || '');
+                const val = stripTag(raw);
+                if (!val) return;
+                const lower = val.toLowerCase();
+                const isProductPick = raw.startsWith(PRODUCT_TAG);
+
                 setIsSearchModalOpen(false);
-                
-                // Siempre buscar producto (punto 2: quitar búsqueda de lugar, ir directo a producto)
-                // Buscar todas las zonas que tengan ese producto
-                const zonesWithProduct = auditLog
-                    .filter(entry => getProductName(entry.product) === val)
-                    .map(entry => entry.location);
-                
+                setMapSearchQuery('');
+
+                // 1) Buscar como LUGAR (si no se eligió explícitamente un producto)
+                if (!isProductPick) {
+                    const zoneMatch = zones.find(z => String(z.name).trim().toLowerCase() === lower);
+                    if (zoneMatch) {
+                        setHighlightedZones([zoneMatch.name]);
+                        return;
+                    }
+                    if (raw.startsWith(PLACE_TAG) || searchPlaces.some(n => n.toLowerCase() === lower)) {
+                        alert("Ese lugar no está dibujado en el mapa.");
+                        setHighlightedZones([]);
+                        return;
+                    }
+                }
+
+                // 2) Buscar como PRODUCTO: todas las zonas que lo tengan
+                const zonesWithProduct = [...new Set(auditLog
+                    .filter(entry => getProductName(entry.product).toLowerCase() === lower || String(entry.product).toLowerCase() === lower)
+                    .map(entry => entry.location))];
+
                 if (zonesWithProduct.length > 0) {
                     setHighlightedZones(zonesWithProduct);
                 } else {
-                    alert("Este producto no está en ninguna ubicación auditada.");
+                    alert("No se encontró ningún lugar ni producto con ese nombre.");
                     setHighlightedZones([]);
                 }
-                setMapSearchQuery('');
             };
-
-            const uniqueProducts = React.useMemo(() => [...new Set(auditLog.map(item => item.product))].sort(), [auditLog]);
 
             // Handler para abrir búsqueda directa
             const openSearch = () => {
@@ -3775,23 +3808,24 @@
                             <div className="bg-white rounded-xl shadow-2xl w-full max-w-sm animate-scale-up border-t-4 border-red-600">
                                 <div className="bg-white p-4 flex justify-between items-center text-slate-800 border-b border-gray-100">
                                     <h3 className="font-bold text-lg flex items-center gap-2">
-                                        Buscar Producto
+                                        Buscar Lugar o Producto
                                     </h3>
                                     <button onClick={() => { setIsSearchModalOpen(false); }} className="hover:bg-gray-100 p-1 rounded text-gray-500"><Icons.X /></button>
                                 </div>
                                 <div className="p-6">
                                     <div className="space-y-4">
                                         <p className="text-sm text-slate-500 mb-2">
-                                            Busca entre los productos registrados en el historial.
+                                            Escribe un lugar del mapa (ej: A-1) o un producto del historial.
                                         </p>
                                         <div className="flex gap-2">
                                             <div className="flex-1 relative">
                                                 <AutocompleteInput 
-                                                    items={uniqueProducts} 
+                                                    items={searchItems} 
                                                     value={mapSearchQuery} 
                                                     onChange={setMapSearchQuery} 
                                                     onSelect={handleSearchSubmit} 
-                                                    placeholder="Ej: Maíz Blanco..." 
+                                                    placeholder="Ej: A-1 o Maíz Blanco..." 
+                                                    showFullNames={true}
                                                 />
                                             </div>
                                             <button onClick={() => handleSearchSubmit(mapSearchQuery)} className="bg-black text-white px-4 py-2 rounded-lg font-bold hover:bg-neutral-800">Ir</button>
